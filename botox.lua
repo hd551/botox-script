@@ -459,6 +459,47 @@ end
 -----------------------------------------------------------------------------------------
 -- [1. تعبئة عناصر صفحة الحركة والـ AI]
 -----------------------------------------------------------------------------------------
+
+-- زر إخفاء السكربت بالكامل (يرجع تلقائياً لما تموت)
+local StealthEnabled = false
+local DeathConnection = nil
+
+local function hideScript()
+    StealthEnabled = true
+    ScreenGui.Enabled = false
+end
+
+local function showScript()
+    StealthEnabled = false
+    ScreenGui.Enabled = true
+end
+
+local function setupDeathListener()
+    if DeathConnection then DeathConnection:Disconnect() end
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
+        DeathConnection = LocalPlayer.Character.Humanoid.Died:Connect(function()
+            if StealthEnabled then
+                showScript()
+                shared.PH.AINotify("🔄 تم إظهار السكربت تلقائياً بعد الموت.", false)
+            end
+        end)
+    end
+end
+
+setupDeathListener()
+LocalPlayer.CharacterAdded:Connect(function(char)
+    task.wait(0.5)
+    setupDeathListener()
+end)
+
+createToggle(MovePage, "إخفاء السكربت (Stealth)", function(Value)
+    if Value then
+        hideScript()
+    else
+        showScript()
+    end
+end)
+
 createTextbox(MovePage, "تعديل السرعة (Speed)", "16", function(Value)
     local num = tonumber(Value)
     if num then 
