@@ -136,7 +136,7 @@ for _, page in pairs(pages) do
     page.Size = UDim2.new(1, 0, 1, 0)
     page.BackgroundTransparency = 1
     page.Visible = false
-    page.CanvasSize = UDim2.new(0, 0, 2.8, 0)
+    page.CanvasSize = UDim2.new(0, 0, 4, 0)
     page.ScrollBarThickness = 3
     
     local layout = Instance.new("UIListLayout")
@@ -186,6 +186,17 @@ shared.PH.AINotify = function(message, isWarning)
     AILogPage.CanvasPosition = Vector2.new(0, 0)
 end
 
+local allTabButtons = {}
+local function updateTabHighlight(activeBtn)
+    for _, b in pairs(allTabButtons) do
+        b.BackgroundTransparency = 1
+        b.TextColor3 = Color3.fromRGB(200, 200, 200)
+    end
+    activeBtn.BackgroundTransparency = 0.8
+    activeBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    activeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+end
+
 local function createTabBtn(text, pos, targetPage)
     local btn = Instance.new("TextButton")
     btn.Parent = TabBar
@@ -196,18 +207,21 @@ local function createTabBtn(text, pos, targetPage)
     btn.TextColor3 = Color3.fromRGB(200, 200, 200)
     btn.TextSize = 12
     btn.Font = Enum.Font.SourceSansBold
+    table.insert(allTabButtons, btn)
     
     btn.MouseButton1Click:Connect(function()
         for _, p in pairs(pages) do p.Visible = false end
         targetPage.Visible = true
+        updateTabHighlight(btn)
     end)
     return btn
 end
 
-createTabBtn("الحركة والـ AI", UDim2.new(0, 0, 0, 0), MovePage)
+local firstTab = createTabBtn("الحركة والـ AI", UDim2.new(0, 0, 0, 0), MovePage)
 createTabBtn("الرؤية ESP", UDim2.new(0.25, 0, 0, 0), VisPage)
 createTabBtn("القتال المحكم", UDim2.new(0.5, 0, 0, 0), CombatPage)
 createTabBtn("مراقب الـ AI", UDim2.new(0.75, 0, 0, 0), AILogPage)
+updateTabHighlight(firstTab)
 
 task.spawn(function()
     task.wait(1)
@@ -251,6 +265,7 @@ RunService.Heartbeat:Connect(function(deltaTime)
 end)
 
 -- لوب الهيت بوكس الثنائي المتطور
+local OriginalHRPSizes = {}
 local OriginalHeadSizes = {}
 RunService.Heartbeat:Connect(function()
     pcall(function()
@@ -258,12 +273,23 @@ RunService.Heartbeat:Connect(function()
             for _, p in pairs(Players:GetPlayers()) do
                 if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
                     local hrp = p.Character.HumanoidRootPart
+                    if not OriginalHRPSizes[p] then
+                        OriginalHRPSizes[p] = hrp.Size
+                    end
                     hrp.Size = Vector3.new(shared.PH.HitboxSize, shared.PH.HitboxSize, shared.PH.HitboxSize)
                     hrp.Transparency = 0.7
                     hrp.BrickColor = BrickColor.new("Really blue")
                     hrp.CanCollide = false
                 end
             end
+        else
+            for p, size in pairs(OriginalHRPSizes) do
+                if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                    p.Character.HumanoidRootPart.Size = size
+                    p.Character.HumanoidRootPart.Transparency = 0
+                end
+            end
+            table.clear(OriginalHRPSizes)
         end
     end)
     
@@ -306,7 +332,7 @@ RunService.Stepped:Connect(function()
 end)
 
 -- فتح وإغلاق اللوحة
-ToggleButton.MouseButton1Click:Connect(function()
+local function toggleMainFrame()
     if MainFrame.Visible then
         MainFrame:TweenSize(UDim2.new(0, 350, 0, 0), Enum.EasingDirection.In, Enum.EasingStyle.Quad, 0.2, true, function()
             MainFrame.Visible = false
@@ -316,18 +342,22 @@ ToggleButton.MouseButton1Click:Connect(function()
         MainFrame.Visible = true
         MainFrame:TweenSize(UDim2.new(0, 350, 0, 260), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.2, true)
     end
-end)
-shared.PH = shared.PH or {}
+end
 
-local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local Camera = workspace.CurrentCamera
+ToggleButton.MouseButton1Click:Connect(toggleMainFrame)
+
+-- اختصار كيبورد RightShift لفتح/إغلاق القائمة
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        toggleMainFrame()
+    end
+end)
 
 -----------------------------------------------------------------------------------------
 -- دوال بناء عناصر القائمة الداخلية تلقائياً بجودة عالية
 -----------------------------------------------------------------------------------------
+local Lighting = game:GetService("Lighting")
 local function createTextbox(parent, text, default, callback)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(0.95, 0, 0, 40)
@@ -424,15 +454,7 @@ local function createButton(parent, text, callback)
     btn.MouseButton1Click:Connect(callback)
 end
 
--- استدعاء عناصر الواجهة بالأسماء الصحيحة والمصححة لمنع التعليق واختفاء الأزرار
-local ScreenGui = game:GetService("CoreGui") or LocalPlayer:FindFirstChildOfClass("PlayerGui")
-local MainFrame = ScreenGui:WaitForChild("PhoenixHub_AI_Dashboard"):WaitForChild("MainFrame")
-local ContentFrame = MainFrame:WaitForChild("ContentFrame")
-
-local MovePage = ContentFrame:WaitForChild("MovePage")
-local VisPage = ContentFrame:WaitForChild("VisPage")
-local CombatPage = ContentFrame:WaitForChild("CombatPage")
-local AILogPage = ContentFrame:WaitForChild("AILogPage")
+-- عناصر الواجهة متوفرة من التعريفات الأصلية أعلاه (بدون WaitForChild زائد)
 
 -----------------------------------------------------------------------------------------
 -- [1. تعبئة عناصر صفحة الحركة والـ AI]
@@ -471,6 +493,93 @@ createToggle(MovePage, "اختراق الجدران (Noclip)", function(Value)
     if shared.PH.NoclipEnabled then
         shared.PH.AINotify("🔍 مراقبة الـ AI: النوكليب الفيزيائي يعمل بنجاح، ومحمي بالكامل ضد طرد الحماية الخفية ✅", false)
     end
+end)
+
+-- ميزة الطيران (Fly)
+shared.PH.FlyEnabled = false
+shared.PH.FlySpeed = 50
+local FlyBodyGyro = nil
+local FlyBodyVelocity = nil
+
+createToggle(MovePage, "الطيران (Fly)", function(Value)
+    shared.PH.FlyEnabled = Value
+    if Value then
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            local hrp = LocalPlayer.Character.HumanoidRootPart
+
+            FlyBodyGyro = Instance.new("BodyGyro")
+            FlyBodyGyro.Name = "PH_FlyGyro"
+            FlyBodyGyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+            FlyBodyGyro.P = 9e4
+            FlyBodyGyro.Parent = hrp
+
+            FlyBodyVelocity = Instance.new("BodyVelocity")
+            FlyBodyVelocity.Name = "PH_FlyVelocity"
+            FlyBodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+            FlyBodyVelocity.Velocity = Vector3.new(0, 0, 0)
+            FlyBodyVelocity.Parent = hrp
+        end
+        shared.PH.AINotify("تفعيل: وضع الطيران نشط. استخدم WASD + Space/Shift للتحكم.", false)
+    else
+        if FlyBodyGyro then FlyBodyGyro:Destroy() FlyBodyGyro = nil end
+        if FlyBodyVelocity then FlyBodyVelocity:Destroy() FlyBodyVelocity = nil end
+        shared.PH.AINotify("إيقاف: تم إيقاف وضع الطيران.", false)
+    end
+end)
+
+createTextbox(MovePage, "سرعة الطيران (Fly Speed)", "50", function(Value)
+    shared.PH.FlySpeed = tonumber(Value) or 50
+end)
+
+RunService.RenderStepped:Connect(function()
+    if shared.PH.FlyEnabled and FlyBodyGyro and FlyBodyVelocity then
+        pcall(function()
+            FlyBodyGyro.CFrame = Camera.CFrame
+            local direction = Vector3.new(0, 0, 0)
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+                direction = direction + Camera.CFrame.LookVector
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+                direction = direction - Camera.CFrame.LookVector
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+                direction = direction - Camera.CFrame.RightVector
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+                direction = direction + Camera.CFrame.RightVector
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+                direction = direction + Vector3.new(0, 1, 0)
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+                direction = direction - Vector3.new(0, 1, 0)
+            end
+            if direction.Magnitude > 0 then
+                FlyBodyVelocity.Velocity = direction.Unit * shared.PH.FlySpeed
+            else
+                FlyBodyVelocity.Velocity = Vector3.new(0, 0, 0)
+            end
+        end)
+    end
+end)
+
+-- زر إعادة التعيين للقيم الافتراضية
+createButton(MovePage, "إعادة تعيين القيم الافتراضية", function()
+    shared.PH.TargetSpeed = 16
+    shared.PH.TargetJump = 50
+    shared.PH.CustomSpeedEnabled = false
+    shared.PH.CustomJumpEnabled = false
+    shared.PH.NoclipEnabled = false
+    shared.PH.FlyEnabled = false
+    shared.PH.FlySpeed = 50
+    if FlyBodyGyro then FlyBodyGyro:Destroy() FlyBodyGyro = nil end
+    if FlyBodyVelocity then FlyBodyVelocity:Destroy() FlyBodyVelocity = nil end
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+        LocalPlayer.Character.Humanoid.WalkSpeed = 16
+        LocalPlayer.Character.Humanoid.UseJumpPower = true
+        LocalPlayer.Character.Humanoid.JumpPower = 50
+    end
+    shared.PH.AINotify("تم إعادة تعيين جميع قيم الحركة إلى الافتراضي (السرعة: 16، القفز: 50).", false)
 end)
 
 UserInputService.JumpRequest:Connect(function()
@@ -547,6 +656,40 @@ task.spawn(function()
     end
 end)
 
+-- FullBright (إزالة الظلام)
+local FullBrightEnabled = false
+local OriginalBrightness = Lighting.Brightness
+local OriginalClockTime = Lighting.ClockTime
+local OriginalFogEnd = Lighting.FogEnd
+local OriginalGlobalShadows = Lighting.GlobalShadows
+
+createToggle(VisPage, "إضاءة كاملة (FullBright)", function(Value)
+    FullBrightEnabled = Value
+    if Value then
+        Lighting.Brightness = 2
+        Lighting.ClockTime = 14
+        Lighting.FogEnd = 100000
+        Lighting.GlobalShadows = false
+        for _, effect in pairs(Lighting:GetChildren()) do
+            if effect:IsA("Atmosphere") or effect:IsA("ColorCorrectionEffect") then
+                effect.Enabled = false
+            end
+        end
+        shared.PH.AINotify("تفعيل: الإضاءة الكاملة (FullBright) نشطة. تم إزالة الظلام والضباب.", false)
+    else
+        Lighting.Brightness = OriginalBrightness
+        Lighting.ClockTime = OriginalClockTime
+        Lighting.FogEnd = OriginalFogEnd
+        Lighting.GlobalShadows = OriginalGlobalShadows
+        for _, effect in pairs(Lighting:GetChildren()) do
+            if effect:IsA("Atmosphere") or effect:IsA("ColorCorrectionEffect") then
+                effect.Enabled = true
+            end
+        end
+        shared.PH.AINotify("إيقاف: تم استعادة الإضاءة الأصلية.", false)
+    end
+end)
+
 -----------------------------------------------------------------------------------------
 -- [3. عناصر صفحة القتال - نظام الهيت بوكس الثنائي لمنع الاختفاء والتعطل]
 -----------------------------------------------------------------------------------------
@@ -599,6 +742,34 @@ end)
 
 createTextbox(CombatPage, "ارتفاع الكاميرا (Y-Offset)", "0", function(Value)
     shared.PH.AimbotYOffset = tonumber(Value) or 0
+end)
+
+-- دائرة FOV مرئية على الشاشة
+shared.PH.FOVCircleVisible = false
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Thickness = 1.5
+FOVCircle.NumSides = 64
+FOVCircle.Radius = shared.PH.AimbotFOV
+FOVCircle.Filled = false
+FOVCircle.Visible = false
+FOVCircle.ZIndex = 999
+FOVCircle.Transparency = 1
+FOVCircle.Color = Color3.fromRGB(255, 255, 255)
+
+createToggle(CombatPage, "إظهار دائرة FOV", function(Value)
+    shared.PH.FOVCircleVisible = Value
+    FOVCircle.Visible = Value
+    if Value then
+        shared.PH.AINotify("تفعيل: دائرة FOV مرئية على الشاشة.", false)
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    if shared.PH.FOVCircleVisible then
+        local mousePos = UserInputService:GetMouseLocation()
+        FOVCircle.Position = Vector2.new(mousePos.X, mousePos.Y)
+        FOVCircle.Radius = shared.PH.AimbotFOV
+    end
 end)
 
 local function IsValidTarget(p)
@@ -674,7 +845,13 @@ RunService:BindToRenderStep("PhoenixAimbotSystem", Enum.RenderPriority.Camera.Va
     end)
 end)
 
+local AntiAFKActive = false
 createButton(CombatPage, "تفعيل منع الطرد (Anti-AFK)", function()
+    if AntiAFKActive then
+        shared.PH.AINotify("نظام Anti-AFK مفعّل مسبقاً بالفعل.", false)
+        return
+    end
+    AntiAFKActive = true
     local vu = game:GetService("VirtualUser")
     LocalPlayer.Idled:Connect(function()
         vu:Button2Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
