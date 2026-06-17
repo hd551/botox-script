@@ -28,6 +28,74 @@ shared.PH.HitboxEnabled = false
 shared.PH.HitboxSize2 = 2
 shared.PH.HitboxEnabled2 = false
 
+-----------------------------------------------------------------------------------------
+-- دوال مساعدة مشتركة (Shared Utilities)
+-----------------------------------------------------------------------------------------
+
+-- الحصول على شخصية اللاعب المحلي مع أجزائها بأمان
+local function getHumanoidAndRoot()
+    local char = LocalPlayer.Character
+    if not char then return nil, nil end
+    local hum = char:FindFirstChild("Humanoid")
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    return hum, hrp
+end
+
+-- تكرار على جميع اللاعبين الآخرين
+local function forEachOtherPlayer(callback)
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then
+            callback(p)
+        end
+    end
+end
+
+-- إنشاء إضاءة ESP موحدة
+local function createESPHighlight(name, parent, fillColor, outlineColor, fillTransparency)
+    if parent:FindFirstChild(name) then return end
+    local highlight = Instance.new("Highlight")
+    highlight.Name = name
+    highlight.FillColor = fillColor
+    highlight.OutlineColor = outlineColor
+    highlight.FillTransparency = fillTransparency
+    highlight.Parent = parent
+end
+
+-- تعديل حجم وشكل جزء الهيت بوكس
+local function applyPartHitbox(part, size, transparency, color)
+    part.Size = Vector3.new(size, size, size)
+    part.Transparency = transparency
+    part.CanCollide = false
+    if color then
+        part.BrickColor = color
+    end
+end
+
+-- إنشاء إطار التحكم المشترك مع التسمية (يستخدم من createTextbox و createToggle)
+local function createControlFrame(parent, text)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0.95, 0, 0, 40)
+    frame.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+    frame.Parent = parent
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
+    
+    local label = Instance.new("TextLabel")
+    label.Parent = frame
+    label.Size = UDim2.new(0.6, 0, 1, 0)
+    label.Position = UDim2.new(0, 10, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextSize = 13
+    label.Font = Enum.Font.SourceSans
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    
+    return frame
+end
+
+-----------------------------------------------------------------------------------------
+-- فحص مستوى الحماية
+-----------------------------------------------------------------------------------------
 local CurrentPlaceId = game.PlaceId
 local function AIScanMap()
     if CurrentPlaceId == 2753915549 or CurrentPlaceId == 4442272121 or CurrentPlaceId == 7465535914 then
@@ -40,7 +108,9 @@ local function AIScanMap()
 end
 AIScanMap()
 
+-----------------------------------------------------------------------------------------
 -- 1. إنشاء واجهة المستخدم الأساسية للسكربت
+-----------------------------------------------------------------------------------------
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "PhoenixHub_AI_Dashboard"
 ScreenGui.Parent = game:GetService("CoreGui") or LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -220,13 +290,15 @@ task.spawn(function()
     end
 end)
 
+-----------------------------------------------------------------------------------------
+-- لوبات اللعبة الأساسية
+-----------------------------------------------------------------------------------------
+
 -- لوب الحركة الفيزيائي للسرعة
 RunService.Heartbeat:Connect(function(deltaTime)
     pcall(function()
-        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-            local hum = LocalPlayer.Character.Humanoid
-            local hrp = LocalPlayer.Character.HumanoidRootPart
-            
+        local hum, hrp = getHumanoidAndRoot()
+        if hum and hrp then
             if shared.PH.CustomSpeedEnabled or shared.PH.NoclipEnabled then
                 if shared.PH.MapAntiCheatLevel == "High" and shared.PH.TargetSpeed > 35 then
                     hum.WalkSpeed = math.random(20, 28) 
@@ -255,31 +327,30 @@ local OriginalHeadSizes = {}
 RunService.Heartbeat:Connect(function()
     pcall(function()
         if shared.PH.HitboxEnabled then
-            for _, p in pairs(Players:GetPlayers()) do
-                if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
-                    local hrp = p.Character.HumanoidRootPart
-                    hrp.Size = Vector3.new(shared.PH.HitboxSize, shared.PH.HitboxSize, shared.PH.HitboxSize)
-                    hrp.Transparency = 0.7
-                    hrp.BrickColor = BrickColor.new("Really blue")
-                    hrp.CanCollide = false
+            forEachOtherPlayer(function(p)
+                if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                    applyPartHitbox(
+                        p.Character.HumanoidRootPart,
+                        shared.PH.HitboxSize,
+                        0.7,
+                        BrickColor.new("Really blue")
+                    )
                 end
-            end
+            end)
         end
     end)
     
     pcall(function()
         if shared.PH.HitboxEnabled2 then
-            for _, p in pairs(Players:GetPlayers()) do
-                if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") then
+            forEachOtherPlayer(function(p)
+                if p.Character and p.Character:FindFirstChild("Head") then
                     local head = p.Character.Head
                     if not OriginalHeadSizes[p] then
                         OriginalHeadSizes[p] = head.Size
                     end
-                    head.Size = Vector3.new(shared.PH.HitboxSize2, shared.PH.HitboxSize2, shared.PH.HitboxSize2)
-                    head.Transparency = 0.5
-                    head.CanCollide = false
+                    applyPartHitbox(head, shared.PH.HitboxSize2, 0.5, nil)
                 end
-            end
+            end)
         else
             for p, size in pairs(OriginalHeadSizes) do
                 if p.Character and p.Character:FindFirstChild("Head") then
@@ -317,34 +388,12 @@ ToggleButton.MouseButton1Click:Connect(function()
         MainFrame:TweenSize(UDim2.new(0, 350, 0, 260), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.2, true)
     end
 end)
-shared.PH = shared.PH or {}
-
-local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local Camera = workspace.CurrentCamera
 
 -----------------------------------------------------------------------------------------
 -- دوال بناء عناصر القائمة الداخلية تلقائياً بجودة عالية
 -----------------------------------------------------------------------------------------
 local function createTextbox(parent, text, default, callback)
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0.95, 0, 0, 40)
-    frame.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
-    frame.Parent = parent
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
-    
-    local label = Instance.new("TextLabel")
-    label.Parent = frame
-    label.Size = UDim2.new(0.6, 0, 1, 0)
-    label.Position = UDim2.new(0, 10, 0, 0)
-    label.BackgroundTransparency = 1
-    label.Text = text
-    label.TextColor3 = Color3.fromRGB(255, 255, 255)
-    label.TextSize = 13
-    label.Font = Enum.Font.SourceSans
-    label.TextXAlignment = Enum.TextXAlignment.Left
+    local frame = createControlFrame(parent, text)
     
     local box = Instance.new("TextBox")
     box.Parent = frame
@@ -361,22 +410,7 @@ local function createTextbox(parent, text, default, callback)
 end
 
 local function createToggle(parent, text, callback)
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0.95, 0, 0, 40)
-    frame.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
-    frame.Parent = parent
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
-    
-    local label = Instance.new("TextLabel")
-    label.Parent = frame
-    label.Size = UDim2.new(0.6, 0, 1, 0)
-    label.Position = UDim2.new(0, 10, 0, 0)
-    label.BackgroundTransparency = 1
-    label.Text = text
-    label.TextColor3 = Color3.fromRGB(255, 255, 255)
-    label.TextSize = 13
-    label.Font = Enum.Font.SourceSans
-    label.TextXAlignment = Enum.TextXAlignment.Left
+    local frame = createControlFrame(parent, text)
     
     local btn = Instance.new("TextButton")
     btn.Parent = frame
@@ -424,16 +458,6 @@ local function createButton(parent, text, callback)
     btn.MouseButton1Click:Connect(callback)
 end
 
--- استدعاء عناصر الواجهة بالأسماء الصحيحة والمصححة لمنع التعليق واختفاء الأزرار
-local ScreenGui = game:GetService("CoreGui") or LocalPlayer:FindFirstChildOfClass("PlayerGui")
-local MainFrame = ScreenGui:WaitForChild("PhoenixHub_AI_Dashboard"):WaitForChild("MainFrame")
-local ContentFrame = MainFrame:WaitForChild("ContentFrame")
-
-local MovePage = ContentFrame:WaitForChild("MovePage")
-local VisPage = ContentFrame:WaitForChild("VisPage")
-local CombatPage = ContentFrame:WaitForChild("CombatPage")
-local AILogPage = ContentFrame:WaitForChild("AILogPage")
-
 -----------------------------------------------------------------------------------------
 -- [1. تعبئة عناصر صفحة الحركة والـ AI]
 -----------------------------------------------------------------------------------------
@@ -474,8 +498,9 @@ createToggle(MovePage, "اختراق الجدران (Noclip)", function(Value)
 end)
 
 UserInputService.JumpRequest:Connect(function()
-    if InfiniteJumpEnabled and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass('Humanoid') then
-        LocalPlayer.Character:FindFirstChildOfClass('Humanoid'):ChangeState("Jumping")
+    local hum, _ = getHumanoidAndRoot()
+    if InfiniteJumpEnabled and hum then
+        hum:ChangeState("Jumping")
     end
 end)
 
@@ -487,27 +512,28 @@ createToggle(VisPage, "كشف اللاعبين (Player ESP)", function(Value)
     PlayerESPEnabled = Value
     if Value then shared.PH.AINotify("تفعيل: كشف موقع اللاعبين نشط.", false) end
     if not PlayerESPEnabled then
-        for _, v in pairs(Players:GetPlayers()) do
-            if v.Character and v.Character:FindFirstChild("ESPHighlight") then v.Character.ESPHighlight:Destroy() end
-        end
+        forEachOtherPlayer(function(v)
+            if v.Character and v.Character:FindFirstChild("ESPHighlight") then
+                v.Character.ESPHighlight:Destroy()
+            end
+        end)
     end
 end)
 
 task.spawn(function()
     while task.wait(1) do
         if PlayerESPEnabled then
-            for _, p in pairs(Players:GetPlayers()) do
-                if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
-                    if not p.Character:FindFirstChild("ESPHighlight") then
-                        local highlight = Instance.new("Highlight")
-                        highlight.Name = "ESPHighlight"
-                        highlight.FillColor = Color3.fromRGB(255, 0, 0)
-                        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-                        highlight.FillTransparency = 0.5
-                        highlight.Parent = p.Character
-                    end
+            forEachOtherPlayer(function(p)
+                if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                    createESPHighlight(
+                        "ESPHighlight",
+                        p.Character,
+                        Color3.fromRGB(255, 0, 0),
+                        Color3.fromRGB(255, 255, 255),
+                        0.5
+                    )
                 end
-            end
+            end)
         end
     end
 end)
@@ -532,14 +558,13 @@ task.spawn(function()
                     local isTargetPart = v:IsA("BasePart") and (v.Name:lower():find("chest") or v.Name:lower():find("box") or v.Name:lower():find("tool") or v.Name:lower():find("drop") or v.Name:lower():find("fruit"))
                     
                     if isDroppedItem or isTargetPart then
-                        if not v:FindFirstChild("ChestHighlight") then
-                            local highlight = Instance.new("Highlight")
-                            highlight.Name = "ChestHighlight"
-                            highlight.FillColor = Color3.fromRGB(0, 255, 0)
-                            highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-                            highlight.FillTransparency = 0.4
-                            highlight.Parent = v
-                        end
+                        createESPHighlight(
+                            "ChestHighlight",
+                            v,
+                            Color3.fromRGB(0, 255, 0),
+                            Color3.fromRGB(255, 255, 255),
+                            0.4
+                        )
                     end
                 end)
             end
@@ -631,10 +656,9 @@ local function GetClosestTarget()
     local ClosestPlayer = nil
     local Shortest3DDistance = math.huge
 
-    if not LocalPlayer.Character or not LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then 
-        return nil 
-    end
-    local myPosition = LocalPlayer.Character.HumanoidRootPart.Position
+    local _, myHRP = getHumanoidAndRoot()
+    if not myHRP then return nil end
+    local myPosition = myHRP.Position
 
     for _, p in pairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and IsValidTarget(p) then
