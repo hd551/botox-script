@@ -8,6 +8,21 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Camera = workspace.CurrentCamera
 
+-- دالة إشعار خطأ مع تقييد المعدل لمنع إغراق السجل من حلقات كل إطار
+local _lastErrorTime = {}
+local function notifyErrorThrottled(key, message, cooldown)
+    cooldown = cooldown or 5
+    local now = tick()
+    if not _lastErrorTime[key] or (now - _lastErrorTime[key]) >= cooldown then
+        _lastErrorTime[key] = now
+        if shared.PH and shared.PH.AINotify then
+            shared.PH.AINotify(message, true)
+        else
+            warn("[PhoenixHub] " .. message)
+        end
+    end
+end
+
 -- تهيئة وتخزين جميع المتغيرات في جدول مشترك لمنع التضارب في الجوال
 shared.PH.TargetSpeed = 16
 shared.PH.TargetJump = 50
@@ -43,7 +58,14 @@ AIScanMap()
 -- 1. إنشاء واجهة المستخدم الأساسية للسكربت
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "PhoenixHub_AI_Dashboard"
-ScreenGui.Parent = game:GetService("CoreGui") or LocalPlayer:FindFirstChildOfClass("PlayerGui")
+local guiParent = game:GetService("CoreGui")
+if not guiParent then
+    guiParent = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+end
+if not guiParent then
+    warn("[PhoenixHub] تعذر إيجاد حاوي للواجهة (CoreGui/PlayerGui)")
+end
+ScreenGui.Parent = guiParent
 ScreenGui.ResetOnSpawn = false
 
 -- 2. زر الاختصار العائم (PH)
@@ -222,7 +244,7 @@ end)
 
 -- لوب الحركة الفيزيائي للسرعة
 RunService.Heartbeat:Connect(function(deltaTime)
-    pcall(function()
+    local ok, err = pcall(function()
         if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
             local hum = LocalPlayer.Character.Humanoid
             local hrp = LocalPlayer.Character.HumanoidRootPart
@@ -248,12 +270,15 @@ RunService.Heartbeat:Connect(function(deltaTime)
             end
         end
     end)
+    if not ok then
+        notifyErrorThrottled("movement", "⚠️ خطأ في نظام الحركة: " .. tostring(err))
+    end
 end)
 
 -- لوب الهيت بوكس الثنائي المتطور
 local OriginalHeadSizes = {}
 RunService.Heartbeat:Connect(function()
-    pcall(function()
+    local ok1, err1 = pcall(function()
         if shared.PH.HitboxEnabled then
             for _, p in pairs(Players:GetPlayers()) do
                 if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
@@ -266,8 +291,11 @@ RunService.Heartbeat:Connect(function()
             end
         end
     end)
+    if not ok1 then
+        notifyErrorThrottled("hitbox1", "⚠️ خطأ في الهيت بوكس 1: " .. tostring(err1))
+    end
     
-    pcall(function()
+    local ok2, err2 = pcall(function()
         if shared.PH.HitboxEnabled2 then
             for _, p in pairs(Players:GetPlayers()) do
                 if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") then
@@ -290,11 +318,14 @@ RunService.Heartbeat:Connect(function()
             table.clear(OriginalHeadSizes)
         end
     end)
+    if not ok2 then
+        notifyErrorThrottled("hitbox2", "⚠️ خطأ في الهيت بوكس 2: " .. tostring(err2))
+    end
 end)
 
 -- نوكليب آمن للجوال
 RunService.Stepped:Connect(function()
-    pcall(function()
+    local ok, err = pcall(function()
         if shared.PH.NoclipEnabled and LocalPlayer.Character then
             for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
                 if part:IsA("BasePart") and part.CanCollide then
@@ -303,6 +334,9 @@ RunService.Stepped:Connect(function()
             end
         end
     end)
+    if not ok then
+        notifyErrorThrottled("noclip", "⚠️ خطأ في النوكليب: " .. tostring(err))
+    end
 end)
 
 -- فتح وإغلاق اللوحة
@@ -425,14 +459,36 @@ local function createButton(parent, text, callback)
 end
 
 -- استدعاء عناصر الواجهة بالأسماء الصحيحة والمصححة لمنع التعليق واختفاء الأزرار
-local ScreenGui = game:GetService("CoreGui") or LocalPlayer:FindFirstChildOfClass("PlayerGui")
-local MainFrame = ScreenGui:WaitForChild("PhoenixHub_AI_Dashboard"):WaitForChild("MainFrame")
-local ContentFrame = MainFrame:WaitForChild("ContentFrame")
+local guiRoot = game:GetService("CoreGui")
+if not guiRoot then
+    guiRoot = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+end
 
-local MovePage = ContentFrame:WaitForChild("MovePage")
-local VisPage = ContentFrame:WaitForChild("VisPage")
-local CombatPage = ContentFrame:WaitForChild("CombatPage")
-local AILogPage = ContentFrame:WaitForChild("AILogPage")
+local dashboard = guiRoot and guiRoot:WaitForChild("PhoenixHub_AI_Dashboard", 10)
+if not dashboard then
+    warn("[PhoenixHub] تعذر العثور على PhoenixHub_AI_Dashboard خلال 10 ثوانٍ")
+    return
+end
+local MainFrame = dashboard:WaitForChild("MainFrame", 10)
+if not MainFrame then
+    warn("[PhoenixHub] تعذر العثور على MainFrame خلال 10 ثوانٍ")
+    return
+end
+local ContentFrame = MainFrame:WaitForChild("ContentFrame", 10)
+if not ContentFrame then
+    warn("[PhoenixHub] تعذر العثور على ContentFrame خلال 10 ثوانٍ")
+    return
+end
+
+local MovePage = ContentFrame:WaitForChild("MovePage", 10)
+local VisPage = ContentFrame:WaitForChild("VisPage", 10)
+local CombatPage = ContentFrame:WaitForChild("CombatPage", 10)
+local AILogPage = ContentFrame:WaitForChild("AILogPage", 10)
+
+if not (MovePage and VisPage and CombatPage and AILogPage) then
+    warn("[PhoenixHub] تعذر العثور على بعض الصفحات خلال 10 ثوانٍ")
+    return
+end
 
 -----------------------------------------------------------------------------------------
 -- [1. تعبئة عناصر صفحة الحركة والـ AI]
@@ -451,13 +507,20 @@ createTextbox(MovePage, "تعديل السرعة (Speed)", "16", function(Value)
             shared.PH.AINotify("⚠️ تحذير الـ AI: لقد تجاوزت السرعة الآمنة لهذا الماب (الحد الأقصى الموصى به 50) تجنباً للبلاغات والشكاوى.", true)
         end
     else 
-        shared.PH.CustomSpeedEnabled = false 
+        shared.PH.CustomSpeedEnabled = false
+        shared.PH.AINotify("⚠️ إدخال غير صالح للسرعة: '" .. tostring(Value) .. "' - يجب إدخال رقم صحيح", true)
     end
 end)
 
 createTextbox(MovePage, "قوة القفز (Jump)", "50", function(Value)
     local num = tonumber(Value)
-    if num then shared.PH.TargetJump = num shared.PH.CustomJumpEnabled = true else shared.PH.CustomJumpEnabled = false end
+    if num then
+        shared.PH.TargetJump = num
+        shared.PH.CustomJumpEnabled = true
+    else
+        shared.PH.CustomJumpEnabled = false
+        shared.PH.AINotify("⚠️ إدخال غير صالح للقفز: '" .. tostring(Value) .. "' - يجب إدخال رقم صحيح", true)
+    end
 end)
 
 local InfiniteJumpEnabled = false
@@ -527,7 +590,7 @@ task.spawn(function()
     while task.wait(1.5) do
         if ChestESPEnabled then
             for _, v in pairs(workspace:GetDescendants()) do
-                pcall(function()
+                local ok, err = pcall(function()
                     local isDroppedItem = v:IsA("Tool") and v.Parent == workspace
                     local isTargetPart = v:IsA("BasePart") and (v.Name:lower():find("chest") or v.Name:lower():find("box") or v.Name:lower():find("tool") or v.Name:lower():find("drop") or v.Name:lower():find("fruit"))
                     
@@ -542,6 +605,9 @@ task.spawn(function()
                         end
                     end
                 end)
+                if not ok then
+                    notifyErrorThrottled("chest_esp", "⚠️ خطأ في كشف الصناديق: " .. tostring(err))
+                end
             end
         end
     end
@@ -552,7 +618,13 @@ end)
 -----------------------------------------------------------------------------------------
 -- الهيت بوكس الأول (الجذع العام)
 createTextbox(CombatPage, "حجم الهيت بوكس 1 (العام)", "2", function(Value)
-    shared.PH.HitboxSize = tonumber(Value) or 2
+    local num = tonumber(Value)
+    if num then
+        shared.PH.HitboxSize = num
+    else
+        shared.PH.HitboxSize = 2
+        shared.PH.AINotify("⚠️ إدخال غير صالح لحجم الهيت بوكس 1: '" .. tostring(Value) .. "' - تم استخدام القيمة الافتراضية (2)", true)
+    end
 end)
 
 createToggle(CombatPage, "تفعيل الهيت بوكس 1", function(Value)
@@ -568,7 +640,13 @@ end)
 
 -- الهيت بوكس الثاني (الرأس البديل) لمنع التعطل في أي ماب
 createTextbox(CombatPage, "مربع تكبير الهيت بوكس 2 (البديل)", "2", function(Value)
-    shared.PH.HitboxSize2 = tonumber(Value) or 2
+    local num = tonumber(Value)
+    if num then
+        shared.PH.HitboxSize2 = num
+    else
+        shared.PH.HitboxSize2 = 2
+        shared.PH.AINotify("⚠️ إدخال غير صالح لحجم الهيت بوكس 2: '" .. tostring(Value) .. "' - تم استخدام القيمة الافتراضية (2)", true)
+    end
 end)
 
 createToggle(CombatPage, "تفعيل الهيت بوكس 2 (البديل)", function(Value)
@@ -589,16 +667,33 @@ createToggle(CombatPage, "الآيم خلف الجدران", function(Value)
 end)
 
 createTextbox(CombatPage, "مساحة رؤية الآيم (FOV)", "150", function(Value)
-    shared.PH.AimbotFOV = tonumber(Value) or 150
+    local num = tonumber(Value)
+    if num then
+        shared.PH.AimbotFOV = num
+    else
+        shared.PH.AimbotFOV = 150
+        shared.PH.AINotify("⚠️ إدخال غير صالح لمساحة رؤية الآيم: '" .. tostring(Value) .. "' - تم استخدام القيمة الافتراضية (150)", true)
+    end
 end)
 
 createTextbox(CombatPage, "سلاسة الآيم (Smoothness)", "1", function(Value)
-    local num = tonumber(Value) or 1
-    shared.PH.AimbotSmoothness = math.max(num, 1)
+    local num = tonumber(Value)
+    if num then
+        shared.PH.AimbotSmoothness = math.max(num, 1)
+    else
+        shared.PH.AimbotSmoothness = 1
+        shared.PH.AINotify("⚠️ إدخال غير صالح لسلاسة الآيم: '" .. tostring(Value) .. "' - تم استخدام القيمة الافتراضية (1)", true)
+    end
 end)
 
 createTextbox(CombatPage, "ارتفاع الكاميرا (Y-Offset)", "0", function(Value)
-    shared.PH.AimbotYOffset = tonumber(Value) or 0
+    local num = tonumber(Value)
+    if num then
+        shared.PH.AimbotYOffset = num
+    else
+        shared.PH.AimbotYOffset = 0
+        shared.PH.AINotify("⚠️ إدخال غير صالح لارتفاع الكاميرا: '" .. tostring(Value) .. "' - تم استخدام القيمة الافتراضية (0)", true)
+    end
 end)
 
 local function IsValidTarget(p)
@@ -649,7 +744,7 @@ local function GetClosestTarget()
 end
 
 RunService:BindToRenderStep("PhoenixAimbotSystem", Enum.RenderPriority.Camera.Value + 1, function()
-    pcall(function()
+    local ok, err = pcall(function()
         if shared.PH.AimbotEnabled then
             if shared.PH.CurrentTarget and IsValidTarget(shared.PH.CurrentTarget) then
                 -- قفل صمغي مستمر
@@ -672,10 +767,20 @@ RunService:BindToRenderStep("PhoenixAimbotSystem", Enum.RenderPriority.Camera.Va
             shared.PH.CurrentTarget = nil
         end
     end)
+    if not ok then
+        notifyErrorThrottled("aimbot", "⚠️ خطأ في نظام الآيم بوت: " .. tostring(err))
+    end
 end)
 
 createButton(CombatPage, "تفعيل منع الطرد (Anti-AFK)", function()
-    local vu = game:GetService("VirtualUser")
+    local ok, vuOrErr = pcall(function()
+        return game:GetService("VirtualUser")
+    end)
+    if not ok or not vuOrErr then
+        shared.PH.AINotify("⚠️ تعذر تفعيل Anti-AFK: خدمة VirtualUser غير متاحة - " .. tostring(vuOrErr), true)
+        return
+    end
+    local vu = vuOrErr
     LocalPlayer.Idled:Connect(function()
         vu:Button2Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
         task.wait(1)
