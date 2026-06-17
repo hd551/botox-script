@@ -420,8 +420,8 @@ local function createToggle(parent, text, callback)
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
     
     local state = false
-    btn.MouseButton1Click:Connect(function()
-        state = not state
+    local function applyVisual(newState)
+        state = newState
         if state then
             btn.BackgroundColor3 = Color3.fromRGB(30, 50, 30)
             btn.Text = "ON"
@@ -431,8 +431,18 @@ local function createToggle(parent, text, callback)
             btn.Text = "OFF"
             btn.TextColor3 = Color3.fromRGB(255, 120, 120)
         end
+    end
+    
+    btn.MouseButton1Click:Connect(function()
+        applyVisual(not state)
         callback(state)
     end)
+    
+    -- Returns a function to programmatically set the toggle state + visual
+    return function(newState)
+        applyVisual(newState)
+        callback(newState)
+    end
 end
 
 local function createButton(parent, text, callback)
@@ -460,6 +470,13 @@ end
 -- [1. تعبئة عناصر صفحة الحركة والـ AI]
 -----------------------------------------------------------------------------------------
 
+-- Forward declarations for cross-referenced locals
+local setStealthToggle
+local setFlyToggle
+local setNoclipToggle
+local FlyBodyGyro = nil
+local FlyBodyVelocity = nil
+
 -- زر إخفاء السكربت بالكامل (يرجع تلقائياً لما تموت)
 local StealthEnabled = false
 local DeathConnection = nil
@@ -479,7 +496,7 @@ local function setupDeathListener()
     if LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
         DeathConnection = LocalPlayer.Character.Humanoid.Died:Connect(function()
             if StealthEnabled then
-                showScript()
+                setStealthToggle(false)
                 shared.PH.AINotify("🔄 تم إظهار السكربت تلقائياً بعد الموت.", false)
             end
         end)
@@ -487,12 +504,35 @@ local function setupDeathListener()
 end
 
 setupDeathListener()
+local function reattachFly(char)
+    if shared.PH.FlyEnabled then
+        local hrp = char:WaitForChild("HumanoidRootPart", 5)
+        if hrp then
+            if FlyBodyGyro then pcall(function() FlyBodyGyro:Destroy() end) end
+            if FlyBodyVelocity then pcall(function() FlyBodyVelocity:Destroy() end) end
+
+            FlyBodyGyro = Instance.new("BodyGyro")
+            FlyBodyGyro.Name = "PH_FlyGyro"
+            FlyBodyGyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+            FlyBodyGyro.P = 9e4
+            FlyBodyGyro.Parent = hrp
+
+            FlyBodyVelocity = Instance.new("BodyVelocity")
+            FlyBodyVelocity.Name = "PH_FlyVelocity"
+            FlyBodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+            FlyBodyVelocity.Velocity = Vector3.new(0, 0, 0)
+            FlyBodyVelocity.Parent = hrp
+        end
+    end
+end
+
 LocalPlayer.CharacterAdded:Connect(function(char)
     task.wait(0.5)
     setupDeathListener()
+    reattachFly(char)
 end)
 
-createToggle(MovePage, "إخفاء السكربت (Stealth)", function(Value)
+setStealthToggle = createToggle(MovePage, "إخفاء السكربت (Stealth)", function(Value)
     if Value then
         hideScript()
     else
@@ -529,7 +569,7 @@ createToggle(MovePage, "القفز اللانهائي", function(Value)
     if Value then shared.PH.AINotify("تفعيل: القفز اللانهائي نشط الآن.", false) end
 end)
 
-createToggle(MovePage, "اختراق الجدران (Noclip)", function(Value)
+setNoclipToggle = createToggle(MovePage, "اختراق الجدران (Noclip)", function(Value)
     shared.PH.NoclipEnabled = Value
     if shared.PH.NoclipEnabled then
         shared.PH.AINotify("🔍 مراقبة الـ AI: النوكليب الفيزيائي يعمل بنجاح، ومحمي بالكامل ضد طرد الحماية الخفية ✅", false)
@@ -539,10 +579,8 @@ end)
 -- ميزة الطيران (Fly)
 shared.PH.FlyEnabled = false
 shared.PH.FlySpeed = 50
-local FlyBodyGyro = nil
-local FlyBodyVelocity = nil
 
-createToggle(MovePage, "الطيران (Fly)", function(Value)
+setFlyToggle = createToggle(MovePage, "الطيران (Fly)", function(Value)
     shared.PH.FlyEnabled = Value
     if Value then
         if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
@@ -610,11 +648,9 @@ createButton(MovePage, "إعادة تعيين القيم الافتراضية", 
     shared.PH.TargetJump = 50
     shared.PH.CustomSpeedEnabled = false
     shared.PH.CustomJumpEnabled = false
-    shared.PH.NoclipEnabled = false
-    shared.PH.FlyEnabled = false
+    setNoclipToggle(false)
+    setFlyToggle(false)
     shared.PH.FlySpeed = 50
-    if FlyBodyGyro then FlyBodyGyro:Destroy() FlyBodyGyro = nil end
-    if FlyBodyVelocity then FlyBodyVelocity:Destroy() FlyBodyVelocity = nil end
     if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
         LocalPlayer.Character.Humanoid.WalkSpeed = 16
         LocalPlayer.Character.Humanoid.UseJumpPower = true
@@ -703,6 +739,12 @@ local OriginalBrightness = Lighting.Brightness
 local OriginalClockTime = Lighting.ClockTime
 local OriginalFogEnd = Lighting.FogEnd
 local OriginalGlobalShadows = Lighting.GlobalShadows
+local OriginalEffectStates = {}
+for _, effect in pairs(Lighting:GetChildren()) do
+    if effect:IsA("Atmosphere") or effect:IsA("ColorCorrectionEffect") then
+        OriginalEffectStates[effect] = effect.Enabled
+    end
+end
 
 createToggle(VisPage, "إضاءة كاملة (FullBright)", function(Value)
     FullBrightEnabled = Value
@@ -722,9 +764,9 @@ createToggle(VisPage, "إضاءة كاملة (FullBright)", function(Value)
         Lighting.ClockTime = OriginalClockTime
         Lighting.FogEnd = OriginalFogEnd
         Lighting.GlobalShadows = OriginalGlobalShadows
-        for _, effect in pairs(Lighting:GetChildren()) do
-            if effect:IsA("Atmosphere") or effect:IsA("ColorCorrectionEffect") then
-                effect.Enabled = true
+        for effect, wasEnabled in pairs(OriginalEffectStates) do
+            if effect and effect.Parent then
+                effect.Enabled = wasEnabled
             end
         end
         shared.PH.AINotify("إيقاف: تم استعادة الإضاءة الأصلية.", false)
